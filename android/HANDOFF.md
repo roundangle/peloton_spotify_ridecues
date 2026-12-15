@@ -3,6 +3,8 @@
 > **Repo layout (since 2026-12-15):** this Android app now lives in `android/` of the **peloton_spotify_ridecues** repo. The page at the repo root (`index.html` + `presets/`) is the single source: GitHub Pages serves it to phones, and the Android build copies it into the APK (`bundleWebPage` task in `android/app/build.gradle.kts`). There is no copy inside `android/` to keep in sync. Tablet-only features switch off in a normal browser (`IN_APP` / `body.bike`). The old standalone `Just_Vibes/Peloton` repo is superseded; its history is merged here.
 >
 > Build: `cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleDebug` (needs `android/local.properties` with `sdk.dir=/opt/homebrew/share/android-commandlinetools`). Install: `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+>
+> Connecting: turn on Wireless debugging on the tablet (Developer options); the port changes after each reboot, so read IP & Port off that screen and run `adb connect <IP>:<port>`. The Mac is already paired, so no new code is needed unless "Paired devices" no longer lists it. **If `adb connect` says "No route to host" while the tablet is clearly online** (`ping` and `nc -vz <IP> <port>` succeed), the adb background server has lost Local Network access, typically after VS Code or the terminal was relaunched. Fix: `adb kill-server && adb start-server`, then connect again.
 
 Goal: sideload a browser and Grupetto onto an **original Peloton Bike tablet** using adb from a Mac. We're now doing this **over Wi-Fi (wireless debugging)**, not USB.
 
