@@ -1,5 +1,9 @@
 # Peloton Bike tablet sideload: handoff
 
+> **Repo layout (since 2026-12-15):** this Android app now lives in `android/` of the **peloton_spotify_ridecues** repo. The page at the repo root (`index.html` + `presets/`) is the single source: GitHub Pages serves it to phones, and the Android build copies it into the APK (`bundleWebPage` task in `android/app/build.gradle.kts`). There is no copy inside `android/` to keep in sync. Tablet-only features switch off in a normal browser (`IN_APP` / `body.bike`). The old standalone `Just_Vibes/Peloton` repo is superseded; its history is merged here.
+>
+> Build: `cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleDebug` (needs `android/local.properties` with `sdk.dir=/opt/homebrew/share/android-commandlinetools`). Install: `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+
 Goal: sideload a browser and Grupetto onto an **original Peloton Bike tablet** using adb from a Mac. We're now doing this **over Wi-Fi (wireless debugging)**, not USB.
 
 ## Ground rules (from the original request)
@@ -29,7 +33,7 @@ Nothing has been changed on the tablet beyond turning on USB debugging and Wirel
 - **Placeholder home app installed** (`com.roundangle.ridecues/.HomeActivity`, debug-signed with this Mac's debug key) and **set as default home** with `cmd package set-home-activity`. Confirmed as the resumed activity. Buttons: Open Peloton (`com.peloton.launcher/.LauncherActivity`) and Android Settings.
 - **Reboot test passed:** the tablet boots straight into Ride Cues; Peloton doesn't reset the default home screen.
 - **Live sensor data confirmed:** cadence, resistance and power match pedaling and the knob. The bike pushes many readings a second. Power arrives in centiwatts.
-- **v0.3 installed (the real app):** `HomeActivity` is a full-screen WebView showing `app/src/main/assets/web/index.html`, served by `WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/web/index.html`. That page is a modified copy of ridecues commit `1711ad9` (2026-11-20).
+- **v0.3 installed (the real app):** `HomeActivity` is a full-screen WebView showing the bundled page (then `app/src/main/assets/web/index.html`, now the repo-root `index.html`), served by `WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/web/index.html`. That page is a modified copy of ridecues commit `1711ad9` (2026-11-20).
   - Native → page: `rcBike(cad, res, watts)` every 200 ms, and `rcBikeStatus(text)`.
   - Page → native: `RideCuesNative.postMessage('openPeloton' | 'openSettings')` via `addWebMessageListener`, restricted to our origin.
   - Page additions, active only when bike data arrives (`body.bike`): live values in the tiles with target ✓/↑/↓; a stats strip with power, output kJ, speed mph (ihaque formula), distance, avg power and on-target %; a ride summary at the finish; a live bike line on setup. Single-value targets count as hit within ±2.
@@ -108,4 +112,4 @@ Nothing has been changed on the tablet beyond turning on USB debugging and Wirel
 
 ## Picking this up with Claude Code
 
-Open this repo on the Mac Studio and say: "Read HANDOFF.md and continue from Next steps on the Mac Studio."
+Open the peloton_spotify_ridecues repo and say: "Read android/HANDOFF.md and continue." The tablet needs Wireless debugging turned on and re-paired or reconnected (the port changes after reboots).

@@ -1,6 +1,6 @@
 # Presets
 
-Each `.txt` file here is one workout. It shows up as a button under "Start from" on the setup screen.
+Each `.txt` file here is one workout. It shows up as a button under "Start from" on the setup screen, both in the web app and in the Peloton tablet app (which bundles this folder when it's built, so rebuild and reinstall the tablet app to pick up new presets).
 
 ## Adding a preset
 

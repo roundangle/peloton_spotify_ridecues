@@ -24,6 +24,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
+#app { height: 100%; } /* so #setup scrolls inside itself and #ride is exactly one screen tall */
+.ic { width: .85em; height: .85em; display: inline-block; vertical-align: -.08em; margin-right: .18em; } /* arrow/check icons drawn as SVG: some devices (e.g. the Peloton tablet) have no font with ↑ ↓ ✓ */
 html { touch-action: manipulation; } /* no double-tap zoom on iOS, so quick repeat taps on buttons register; pinch zoom still works */
 body { background: var(--bg); color: var(--text); font: 400 16px/1.45 var(--body); -webkit-font-smoothing: antialiased; }
 button, textarea { font: inherit; color: inherit; }
@@ -72,6 +74,21 @@ svg.profile { width: 100%; height: 90px; display: block; background: var(--panel
 .val { font: 700 clamp(72px, min(26vw, 34vh), 280px)/.9 var(--display); color: var(--c); font-variant-numeric: tabular-nums; }
 .val.long { font-size: clamp(48px, min(15vw, 20vh), 170px); }
 .unit { color: var(--muted); font-size: 15px; }
+/* Live bike data: only shown when the Ride Cues Android app feeds readings in (body.bike). */
+.tgt { display: none; font: 600 26px/1.1 var(--display); letter-spacing: .02em; color: var(--muted); font-variant-numeric: tabular-nums; }
+body.bike .tgt { display: block; }
+body.bike .tile .unit { display: none; } /* the tile header already says what it is; saves height for the target line */
+body.bike .val { font-size: clamp(64px, min(20vw, 22vh), 220px); } /* smaller numbers leave room for the target line and stats strip */
+.tile.ok { border-color: var(--c); }
+.tile.off .tgt { color: var(--text); }
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.stats > div { background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 6px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stats b { font: 700 34px/1 var(--display); font-variant-numeric: tabular-nums; }
+.stats .unit { font-size: 14px; margin-left: 4px; }
+.nativebar { display: flex; gap: 8px; margin-left: auto; }
+.nativebar .btn { min-height: 44px; }
+.headrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#bikeStatus { font-variant-numeric: tabular-nums; }
 .tile.changed { border-color: var(--text); }
 .next { background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 10px 14px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .next .count { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
@@ -128,7 +145,14 @@ body.paused .tiles { opacity: .45; }
   <section id="setup">
     <div class="wrap">
       <div>
-        <h1>Ride Cues</h1>
+        <div class="headrow">
+          <h1>Ride Cues</h1>
+          <div class="nativebar" id="nativeBar" hidden>
+            <button class="btn" id="openPeloton" type="button">Peloton</button>
+            <button class="btn" id="openSettings" type="button">Settings</button>
+          </div>
+        </div>
+        <p class="hint" id="bikeStatus" hidden></p>
       </div>
 
       <div>
@@ -167,6 +191,11 @@ body.paused .tiles { opacity: .45; }
             <button class="btn" id="spDisconnect" type="button" hidden>Disconnect</button>
           </div>
           <p id="spNote" class="hint" role="status"></p>
+          <div id="tpBox" hidden>
+            <div class="k" style="margin:4px 0 8px">Tablet speakers</div>
+            <p class="hint" id="tpStatus" role="status"></p>
+            <div class="row" style="margin-top:8px"><button class="btn" id="tpHere" type="button">Play on this tablet</button></div>
+          </div>
           <p class="hint">Open this page from the same address every time. A different address needs its own redirect URI.</p>
         </div>
       </details>
@@ -185,8 +214,16 @@ body.paused .tiles { opacity: .45; }
       <div class="t r"><span class="k">Left</span><b id="left">0:00</b></div>
     </div>
     <div class="tiles">
-      <div class="tile cad" id="tileCad"><span class="k">Cadence</span><div class="val" id="cadVal">0</div><span class="unit">rpm</span></div>
-      <div class="tile res" id="tileRes"><span class="k">Resistance</span><div class="val" id="resVal">0</div><span class="unit">out of 100</span></div>
+      <div class="tile cad" id="tileCad"><span class="k">Cadence</span><div class="val" id="cadVal">0</div><span class="unit">rpm</span><span class="tgt" id="cadTgt"></span></div>
+      <div class="tile res" id="tileRes"><span class="k">Resistance</span><div class="val" id="resVal">0</div><span class="unit">out of 100</span><span class="tgt" id="resTgt"></span></div>
+    </div>
+    <div class="stats" id="stats" hidden>
+      <div><span class="k">Power</span><span><b id="sPow">—</b><span class="unit">W</span></span></div>
+      <div><span class="k">Output</span><span><b id="sKj">0</b><span class="unit">kJ</span></span></div>
+      <div><span class="k">Speed</span><span><b id="sSpd">—</b><span class="unit">mph</span></span></div>
+      <div><span class="k">Distance</span><span><b id="sDist">0.00</b><span class="unit">mi</span></span></div>
+      <div><span class="k">Avg power</span><span><b id="sAvg">—</b><span class="unit">W</span></span></div>
+      <div><span class="k">On target</span><span><b id="sOn">—</b><span class="unit">%</span></span></div>
     </div>
     <div class="next" id="next">
       <div class="count"><span class="k" id="countLabel">Next change in</span><b id="countdown">0:00</b></div>
@@ -199,6 +236,7 @@ body.paused .tiles { opacity: .45; }
         <span id="spMsg" role="status"></span>
       </div>
       <div class="spbtns">
+        <button class="btn" id="spHere" type="button" aria-label="Play on this tablet" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
         <button class="btn" id="spBack" type="button" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></button>
         <button class="btn" id="spPlay" type="button" aria-label="Play"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5.5" y="4.5" width="4.5" height="15" rx="1"/><rect x="14" y="4.5" width="4.5" height="15" rx="1"/></svg></button>
         <button class="btn" id="spFwd" type="button" aria-label="Forward 30 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
@@ -382,15 +420,107 @@ function fmt(sec) {
   const st = { active: false, running: false, segs: [], total: 0, elapsed: 0, last: 0, idx: 0, beepSec: null, ph: null };
 
   function setMetric(el, m) { el.textContent = m.text; el.classList.toggle('long', m.text.length > 3); }
-  function arrowWord(a, b) { return b.mid > a.mid ? '↑ to ' : b.mid < a.mid ? '↓ to ' : 'stays '; }
+  function icon(kind) { /* 'up' | 'down' | 'ok' */
+    const s = node('svg', { viewBox: '0 0 24 24', 'class': 'ic', 'aria-hidden': 'true' });
+    if (kind === 'ok') s.appendChild(node('path', { d: 'M4 12.5l5 5L20 6.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '3.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    else s.appendChild(node('path', { d: kind === 'up' ? 'M12 3l8 9h-5v9H9v-9H4z' : 'M12 21l-8-9h5V3h6v9h5z', fill: 'currentColor' }));
+    return s;
+  }
+  /* "Cadence ↑ to 90", with the arrow as an icon */
+  function changeLine(cls, name, a, b) {
+    const el = document.createElement('span'); el.className = cls;
+    el.append(name + ' ');
+    if (b.mid > a.mid) el.append(icon('up'), 'to ');
+    else if (b.mid < a.mid) el.append(icon('down'), 'to ');
+    else el.append('stays ');
+    el.append(b.text);
+    return el;
+  }
+
+  /* Live bike data. The Ride Cues Android app calls window.rcBike(cadence, resistance, watts) a few times a
+     second, and window.rcBikeStatus(text) when the connection changes. In a normal browser nothing calls
+     them, body never gets the "bike" class, and the page works exactly as before. */
+  const bike = { has: false, cad: 0, res: 0, pow: 0, at: 0 };
+  const ride = { secs: 0, onSecs: 0, kj: 0, mi: 0, cadSum: 0, powSum: 0, maxPow: 0 };
+  /* Wiggle room for single-value targets: cadence "90" counts as hit from 85 to 95, resistance "40" from 37 to 43.
+     Targets written as ranges (85-95) are used exactly as written. */
+  const TOL = { cad: 5, res: 3 };
+  window.rcBike = function (cad, res, pow) {
+    bike.cad = cad; bike.res = res; bike.pow = pow; bike.at = performance.now();
+    if (!bike.has) { bike.has = true; document.body.classList.add('bike'); $('stats').hidden = false; }
+  };
+  window.rcBikeStatus = function (text) { bikeStatusText = text; renderBikeStatus(); };
+  let bikeStatusText = '';
+  function bikeFresh() { return bike.has && performance.now() - bike.at < 3000; }
+  /* Peloton's speed estimate from power, in mph (https://ihaque.org/posts/2020/12/25/pelomon-part-ib-computing-speed/) */
+  function mphFromWatts(w) {
+    if (w < 0.1) return 0;
+    const r = Math.sqrt(w);
+    return w < 26 ? 0.057 - 0.172 * r + 0.759 * r * r - 0.079 * r * r * r
+                  : -1.635 + 2.325 * r - 0.064 * r * r + 0.001 * r * r * r;
+  }
+  function lo(m, tol) { return m.lo === m.hi ? m.lo - tol : m.lo; }
+  function hi(m, tol) { return m.lo === m.hi ? m.hi + tol : m.hi; }
+  function onTarget(v, m, tol) { return v >= lo(m, tol) && v <= hi(m, tol); }
+  function accumulate(dt) {
+    if (!bikeFresh() || !(dt > 0) || dt > 2) return;
+    const s = st.segs[st.idx];
+    ride.secs += dt;
+    ride.kj += bike.pow * dt / 1000;
+    ride.mi += mphFromWatts(bike.pow) * dt / 3600;
+    ride.cadSum += bike.cad * dt;
+    ride.powSum += bike.pow * dt;
+    ride.maxPow = Math.max(ride.maxPow, bike.pow);
+    if (s && onTarget(bike.cad, s.cad, TOL.cad) && onTarget(bike.res, s.res, TOL.res)) ride.onSecs += dt;
+  }
+  function liveTile(tile, valEl, tgtEl, v, m, tol) {
+    const fresh = bikeFresh();
+    valEl.textContent = fresh ? String(Math.round(v)) : '—';
+    valEl.classList.remove('long');
+    const hit = fresh && onTarget(v, m, tol);
+    tgtEl.replaceChildren();
+    if (fresh) tgtEl.append(icon(hit ? 'ok' : v < lo(m, tol) ? 'up' : 'down'));
+    tgtEl.append('Target ' + m.text + (m.lo === m.hi ? ' ±' + tol : ''));
+    tile.classList.toggle('ok', hit);
+    tile.classList.toggle('off', fresh && !hit);
+  }
+  function renderStats() {
+    const fresh = bikeFresh();
+    $('sPow').textContent = fresh ? Math.round(bike.pow) : '—';
+    $('sKj').textContent = Math.round(ride.kj);
+    $('sSpd').textContent = fresh ? mphFromWatts(bike.pow).toFixed(1) : '—';
+    $('sDist').textContent = ride.mi.toFixed(2);
+    $('sAvg').textContent = ride.secs >= 1 ? Math.round(ride.powSum / ride.secs) : '—';
+    $('sOn').textContent = ride.secs >= 1 ? Math.round(ride.onSecs / ride.secs * 100) : '—';
+  }
+  function renderBikeStatus() {
+    const el = $('bikeStatus');
+    if (!bike.has && !bikeStatusText) return;
+    el.hidden = false;
+    el.textContent = bikeFresh()
+      ? 'Bike connected · ' + Math.round(bike.cad) + ' rpm · resistance ' + Math.round(bike.res) + ' · ' + Math.round(bike.pow) + ' W'
+      : 'Bike: ' + (bikeStatusText || 'no data');
+  }
+  setInterval(function () { if (!st.active) renderBikeStatus(); }, 500);
+  function rideSummary() {
+    if (ride.secs < 1) return '';
+    return ' Output ' + Math.round(ride.kj) + ' kJ · ' + ride.mi.toFixed(2) + ' mi · avg ' + Math.round(ride.cadSum / ride.secs) + ' rpm · avg ' +
+      Math.round(ride.powSum / ride.secs) + ' W (max ' + Math.round(ride.maxPow) + ') · on target ' + Math.round(ride.onSecs / ride.secs * 100) + '%.';
+  }
 
   function render() {
     const s = st.segs[st.idx];
     if (!s) return;
     const rem = s.end - st.elapsed;
     $('segLabel').textContent = s.label;
-    setMetric($('cadVal'), s.cad);
-    setMetric($('resVal'), s.res);
+    if (bike.has) {
+      liveTile($('tileCad'), $('cadVal'), $('cadTgt'), bike.cad, s.cad, TOL.cad);
+      liveTile($('tileRes'), $('resVal'), $('resTgt'), bike.res, s.res, TOL.res);
+      renderStats();
+    } else {
+      setMetric($('cadVal'), s.cad);
+      setMetric($('resVal'), s.res);
+    }
     $('elapsed').textContent = fmt(st.elapsed);
     $('left').textContent = fmt(Math.ceil(st.total - st.elapsed));
     $('countdown').textContent = fmt(Math.ceil(rem));
@@ -399,8 +529,8 @@ function fmt(sec) {
     box.replaceChildren();
     if (n) {
       $('countLabel').textContent = 'Next change in';
-      const c = document.createElement('span'); c.className = 'c'; c.textContent = 'Cadence ' + arrowWord(s.cad, n.cad) + n.cad.text;
-      const r = document.createElement('span'); r.className = 'r'; r.textContent = 'Resistance ' + arrowWord(s.res, n.res) + n.res.text;
+      const c = changeLine('c', 'Cadence', s.cad, n.cad);
+      const r = changeLine('r', 'Resistance', s.res, n.res);
       const l = document.createElement('span'); l.className = 'n'; l.textContent = 'Then: ' + n.label;
       box.appendChild(c); box.appendChild(r); box.appendChild(l);
     } else {
@@ -428,7 +558,11 @@ function fmt(sec) {
 
   function tick() {
     const now = performance.now();
-    if (st.active && st.running) st.elapsed += (now - st.last) / 1000;
+    if (st.active && st.running) {
+      const dt = (now - st.last) / 1000;
+      st.elapsed += dt;
+      accumulate(dt);
+    }
     st.last = now;
     if (!st.active) return;
     const i = segmentAt(st.segs, st.elapsed);
@@ -443,7 +577,7 @@ function fmt(sec) {
     st.active = false; st.running = false;
     unlock();
     tone(880, 0.2, 0); tone(1175, 0.2, 0.22); tone(1568, 0.35, 0.44);
-    $('doneText').textContent = fmt(st.total) + ' ridden across ' + st.segs.length + ' segments.';
+    $('doneText').textContent = fmt(st.total) + ' ridden across ' + st.segs.length + ' segments.' + rideSummary();
     $('done').hidden = false;
     document.body.classList.remove('paused');
   }
@@ -457,8 +591,10 @@ function fmt(sec) {
     }
     try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { ac = null; }
     st.segs = r.segments; st.total = r.total; st.elapsed = 0; st.idx = 0; st.beepSec = null;
+    Object.assign(ride, { secs: 0, onSecs: 0, kj: 0, mi: 0, cadSum: 0, powSum: 0, maxPow: 0 });
     st.active = true; st.running = true; st.last = performance.now();
     $('setup').hidden = true; $('ride').hidden = false; $('done').hidden = true;
+    window.scrollTo(0, 0);
     $('pause').textContent = 'Pause';
     document.body.classList.remove('paused');
     st.ph = drawProfile($('live'), st.segs, st.total, true);
@@ -508,6 +644,8 @@ function fmt(sec) {
   /* Spotify (Authorization Code with PKCE, no client secret) */
   const DEFAULT_CID = '17e70fd2fd034419a1c87b3808899d88'; /* public identifier, not a secret; the field below can override it */
   const SCOPES = 'user-read-playback-state user-modify-playback-state';
+  /* Extra scopes the Web Playback SDK needs for the tablet speakers; only requested inside the Ride Cues Android app */
+  const PLAYER_SCOPES = 'streaming user-read-email user-read-private';
   const redirectUri = location.origin + location.pathname;
   const SP = { cid: '', tok: null, state: null, fetchedAt: 0, lastDevice: null, lockUntil: 0, busy: Promise.resolve(), msgTimer: null };
 
@@ -521,11 +659,57 @@ function fmt(sec) {
   function randStr(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a); }
   function spNote(t) { $('spNote').textContent = t || ''; }
 
+  /* Tablet speakers. Inside the Ride Cues app only, Spotify's Web Playback SDK turns this page into a Spotify
+     Connect speaker called "Peloton Bike". "Play here" moves whatever is playing to it. Needs Premium, the
+     streaming scope (so tokens from before this feature need a reconnect) and Widevine DRM, which the app grants. */
+  const IN_APP = !!window.RideCuesNative;
+  const TP_NAME = 'Peloton Bike';
+  const TP = { player: null, id: null, status: '' };
+  function hasStreaming() { return !!(SP.tok && (' ' + (SP.tok.scope || '') + ' ').indexOf(' streaming ') !== -1); }
+  function tpStatus(t) {
+    TP.status = t;
+    $('tpStatus').textContent = t;
+    console.warn('tablet speaker: ' + t);
+    renderSpot();
+  }
+  function loadPlayer() {
+    if (!IN_APP || TP.player || !SP.tok) return;
+    if (!hasStreaming()) { tpStatus('Tap Reconnect above once to let Spotify play through the tablet speakers.'); return; }
+    window.onSpotifyWebPlaybackSDKReady = function () {
+      const p = new Spotify.Player({
+        name: TP_NAME, volume: 0.8,
+        getOAuthToken: function (cb) { token().then(function (t) { if (t) cb(t); }); }
+      });
+      p.addListener('ready', function (e) { TP.id = e.device_id; tpStatus('Ready. The tablet shows up as "' + TP_NAME + '" in Spotify Connect, or tap Play on this tablet.'); });
+      p.addListener('not_ready', function () { TP.id = null; tpStatus('Tablet speaker went offline. Trying again…'); });
+      p.addListener('initialization_error', function (e) { tpStatus('This tablet could not start the Spotify player: ' + e.message); });
+      p.addListener('authentication_error', function (e) { tpStatus('Spotify sign-in problem (' + e.message + '). Tap Reconnect.'); });
+      p.addListener('account_error', function (e) { tpStatus('Spotify refused: ' + e.message + ' Playing on this tablet needs Premium.'); });
+      p.addListener('playback_error', function (e) { tpStatus('Playback error: ' + e.message); });
+      p.addListener('player_state_changed', function () { if (st.active) setTimeout(poll, 300); });
+      TP.player = p;
+      p.connect();
+    };
+    const sdk = document.createElement('script');
+    sdk.src = 'https://sdk.scdn.co/spotify-player.js';
+    sdk.onerror = function () { tpStatus('Could not load the Spotify player. Check the internet connection.'); };
+    document.head.appendChild(sdk);
+    tpStatus('Starting the tablet speaker…');
+  }
+  function playHere() {
+    if (!TP.id) { spMsg(TP.status || 'The tablet speaker is not ready yet.'); spNote(TP.status); return; }
+    try { TP.player.activateElement(); } catch (e) {}
+    queue(function () { return api('PUT', '/me/player', null, { device_ids: [TP.id], play: true }); })
+      .then(function () { setTimeout(poll, 1000); });
+    spNote('Moving playback to this tablet…');
+  }
+
   function updateSpSetup() {
     const on = !!SP.tok;
     $('spStatus').textContent = on ? 'Connected' : 'Not connected';
     $('spConnect').textContent = on ? 'Reconnect' : 'Connect Spotify';
     $('spDisconnect').hidden = !on;
+    $('tpBox').hidden = !(on && IN_APP);
     if (on) $('spCard').open = false;
     renderSpot();
   }
@@ -540,7 +724,7 @@ function fmt(sec) {
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     const state = randStr(16);
     lsSet('ridecues-sp-verifier', verifier); lsSet('ridecues-sp-state', state);
-    const q = new URLSearchParams({ response_type: 'code', client_id: cid, scope: SCOPES, redirect_uri: redirectUri, code_challenge_method: 'S256', code_challenge: challenge, state: state });
+    const q = new URLSearchParams({ response_type: 'code', client_id: cid, scope: IN_APP ? SCOPES + ' ' + PLAYER_SCOPES : SCOPES, redirect_uri: redirectUri, code_challenge_method: 'S256', code_challenge: challenge, state: state });
     location.href = 'https://accounts.spotify.com/authorize?' + q.toString();
   }
 
@@ -549,7 +733,7 @@ function fmt(sec) {
       const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error_description || j.error || ('HTTP ' + r.status));
-      SP.tok = { access: j.access_token, refresh: j.refresh_token || (SP.tok && SP.tok.refresh), exp: Date.now() + j.expires_in * 1000 };
+      SP.tok = { access: j.access_token, refresh: j.refresh_token || (SP.tok && SP.tok.refresh), exp: Date.now() + j.expires_in * 1000, scope: j.scope || (SP.tok && SP.tok.scope) || '' };
       lsSet('ridecues-sp-tok', JSON.stringify(SP.tok));
       return true;
     } catch (e) {
@@ -582,11 +766,13 @@ function fmt(sec) {
     return SP.tok.access;
   }
 
-  async function api(method, path, query) {
+  async function api(method, path, query, body) {
     const t = await token();
     if (!t) throw { code: 'auth' };
     const url = 'https://api.spotify.com/v1' + path + (query ? '?' + new URLSearchParams(query).toString() : '');
-    const r = await fetch(url, { method: method, headers: { Authorization: 'Bearer ' + t } });
+    const headers = { Authorization: 'Bearer ' + t };
+    if (body) headers['Content-Type'] = 'application/json';
+    const r = await fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined });
     if (r.status === 204) return { status: 204, data: null };
     let j = null; try { j = await r.json(); } catch (e) {}
     if (r.status === 429) throw { code: 'rate' };
@@ -622,7 +808,8 @@ function fmt(sec) {
     if (!SP.tok) return;
     const s = SP.state;
     $('spTitle').textContent = s ? s.title : 'Nothing playing';
-    $('spSub').textContent = s ? (s.sub ? s.sub + '  ·  ' : '') + fmt(curProgress() / 1000) + ' / ' + fmt(s.dur / 1000) : 'Open Spotify and press play';
+    $('spSub').textContent = s ? (s.sub ? s.sub + '  ·  ' : '') + fmt(curProgress() / 1000) + ' / ' + fmt(s.dur / 1000) + (s.device ? '  ·  on ' + s.device : '') : 'Open Spotify and press play';
+    $('spHere').hidden = !TP.id || !!(s && s.device === TP_NAME && s.playing);
     const playing = !!(s && s.playing);
     $('spPlay').classList.toggle('playing', playing);
     $('spPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -639,7 +826,8 @@ function fmt(sec) {
       } else {
         SP.state = {
           playing: !!d.is_playing, progress: d.progress_ms || 0, dur: d.item.duration_ms || 0, title: d.item.name || '',
-          sub: d.item.show ? d.item.show.name : (d.item.artists || []).map(function (a) { return a.name; }).join(', ')
+          sub: d.item.show ? d.item.show.name : (d.item.artists || []).map(function (a) { return a.name; }).join(', '),
+          device: d.device ? d.device.name : ''
         };
         SP.fetchedAt = performance.now();
         if (d.device && d.device.id) SP.lastDevice = d.device.id;
@@ -678,11 +866,15 @@ function fmt(sec) {
   $('spCid').addEventListener('input', function (e) { lsSet('ridecues-sp-cid', e.target.value.trim()); });
   $('spConnect').addEventListener('click', connect);
   $('spDisconnect').addEventListener('click', function () {
-    SP.tok = null; SP.state = null; lsDel('ridecues-sp-tok'); spNote('Disconnected.'); updateSpSetup();
+    SP.tok = null; SP.state = null; lsDel('ridecues-sp-tok'); spNote('Disconnected.');
+    if (TP.player) { try { TP.player.disconnect(); } catch (e) {} } TP.player = null; TP.id = null;
+    updateSpSetup();
   });
   $('spBack').addEventListener('click', function () { seekBy(-15000); });
   $('spFwd').addEventListener('click', function () { seekBy(30000); });
   $('spPlay').addEventListener('click', togglePlay);
+  $('spHere').addEventListener('click', playHere);
+  $('tpHere').addEventListener('click', playHere);
   setInterval(function () { if (st.active && SP.tok) renderSpot(); }, 1000);
   setInterval(function () { if (st.active && SP.tok && !document.hidden) poll(); }, 5000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && st.active) poll(); });
@@ -690,7 +882,15 @@ function fmt(sec) {
   SP.cid = lsGet('ridecues-sp-cid') || DEFAULT_CID;
   $('spCid').value = SP.cid;
   try { SP.tok = JSON.parse(lsGet('ridecues-sp-tok') || 'null'); } catch (e) { SP.tok = null; }
-  handleRedirect().then(updateSpSetup);
+  handleRedirect().then(updateSpSetup).then(loadPlayer);
+
+  /* Buttons back to the Peloton UI and Android settings, only inside the Ride Cues app.
+     RideCuesNative is injected by the app for this page's own origin only. */
+  if (window.RideCuesNative) {
+    $('nativeBar').hidden = false;
+    $('openPeloton').addEventListener('click', function () { RideCuesNative.postMessage('openPeloton'); });
+    $('openSettings').addEventListener('click', function () { RideCuesNative.postMessage('openSettings'); });
+  }
 
   /* Initial state */
   let saved = null, savedBeep = null;
