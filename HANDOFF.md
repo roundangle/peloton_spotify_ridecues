@@ -14,6 +14,33 @@ Goal: sideload a browser and Grupetto onto an **original Peloton Bike tablet** u
 
 Nothing has been changed on the tablet beyond turning on USB debugging and Wireless debugging. **Pairing has not succeeded yet**, so the tablet doesn't trust any Mac.
 
+### Session 3: Mac Studio, Wi-Fi (connected)
+- The Mac Studio (192.168.4.26 Ethernet / .173 Wi-Fi) reaches the tablet fine, with no permission issue.
+- The first pairing succeeded, but the connect port shown (40125) refused connections. **Fix: turn Wireless debugging off and on, pair again, and connect immediately** (connected at 192.168.4.102:35133). The connect service isn't always advertised over mDNS, so read the port off the tablet's Wireless debugging screen.
+- Device: Peloton `PLTN-RB1VQ`, **Android 11 (API 30)**, patch 2022-10-05, build RQ.260424.C, **arm64-v8a only** (no 32-bit ABIs), 1920x1080 @ 240dpi, 7.5 GB free. No browser is installed; only the WebView (127.0.6533.9).
+- Browser choice: **Firefox for Android 162.0.1, arm64-v8a**, from archive.mozilla.org (downloaded, SHA-256 `60e24dec0e021c3e06cf6d33b3ac82bad2e8cbf5bae618ee2cf50b673f5a7600`; Mozilla publishes no checksum file for it).
+- **Grupetto:** the repo is `selalipop/grupetto`. Its only release, v0.0.1 (2022), predates PR #10 (merged 2025-09-17), which adds support for original (v1) bikes on the current Peloton OS: "the old sensor service isn't there anymore on the latest update". So the official release probably won't show sensor data on this bike, and the fix exists only in source on `main`.
+
+### Session 3 (cont.): new direction, a custom home app
+- Goals: a custom app that combines the user's ridecues page (github.com/roundangle/peloton_spotify_ridecues; a single `index.html` with workout scripts, presets and Spotify Web API controls) with live bike metrics. The tablet should **boot straight into it**. Spotify playing from the tablet's speakers comes later.
+- **No browser or Grupetto install needed.** Grupetto has no license file, so write our own code; use it only as a protocol reference.
+- **Sensor access works without root:** `com.onepeloton.affernetservice/.AffernetService` is `exported=true, permission=null`. Bind with action `com.onepeloton.affernetservice.IV1Interface` and package `com.onepeloton.affernetservice`. Interface descriptor `com.onepeloton.affernetservice.IV1Interface`; register callback = transaction 1, unregister = 2 (args: interface token, callback binder, client name string). The callback descriptor is `com.onepeloton.affernetservice.IV1Callback`: code 1 = onSensorDataChange(int hasData, BikeData parcel), 2 = onSensorError(long), 3 = onCalibrationStatus(int, int, long). BikeData includes rpm, power, current/target resistance, and more. (The older `onepeloton.permission.ACCESS_SENSOR_SERVICE` is signature-level, so it's unusable.)
+- Mac toolchain: `openjdk@17`, `gradle`, `android-commandlinetools` (SDK at `/opt/homebrew/share/android-commandlinetools`, platform 36, build-tools 36.x). Build with `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleDebug`. AGP 9.5.3, Gradle 9.9.4, built-in Kotlin.
+- **Placeholder home app installed** (`com.roundangle.ridecues/.HomeActivity`, debug-signed with this Mac's debug key) and **set as default home** with `cmd package set-home-activity`. Confirmed as the resumed activity. Buttons: Open Peloton (`com.peloton.launcher/.LauncherActivity`) and Android Settings.
+- **Reboot test passed:** the tablet boots straight into Ride Cues; Peloton doesn't reset the default home screen.
+- **Live sensor data confirmed:** cadence, resistance and power match pedaling and the knob. The bike pushes many readings a second. Power arrives in centiwatts.
+- **v0.3 installed (the real app):** `HomeActivity` is a full-screen WebView showing `app/src/main/assets/web/index.html`, served by `WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/web/index.html`. That page is a modified copy of ridecues commit `1711ad9` (2026-11-20).
+  - Native → page: `rcBike(cad, res, watts)` every 200 ms, and `rcBikeStatus(text)`.
+  - Page → native: `RideCuesNative.postMessage('openPeloton' | 'openSettings')` via `addWebMessageListener`, restricted to our origin.
+  - Page additions, active only when bike data arrives (`body.bike`): live values in the tiles with target ✓/↑/↓; a stats strip with power, output kJ, speed mph (ihaque formula), distance, avg power and on-target %; a ride summary at the finish; a live bike line on setup. Single-value targets count as hit within ±2.
+  - Spotify works inside the app (connected 2026-12-15). The same Spotify developer app (Client ID `17e70fd2…`) now has two redirect URIs: `https://roundangle.github.io/peloton_spotify_ridecues/` for the phone web app, and `https://appassets.androidplatform.net/assets/web/index.html` for the tablet app. Sign-in happens inside the WebView (email + 2FA code worked).
+  - v0.3.1 fixes: SVG icons replace ✓↑↓ (the tablet has no font with those glyphs; only Roboto + NotoColorEmoji); `#app` is pinned to 100% height, so the ride screen no longer opens scrolled; target tolerance for single-value targets is ±5 rpm cadence and ±3 resistance (`TOL` in index.html); ranges are exact.
+  - v0.3.2 fix: WebView doesn't call `shouldInterceptRequest` for server redirects, so Spotify's 302 back to our origin went to real DNS (`ERR_NAME_NOT_RESOLVED`). `shouldOverrideUrlLoading` now restarts main-frame redirects to our host as a fresh `loadUrl`. Home also reloads the page if the last main-frame load failed. Spotify connect confirmed working after this.
+  - Debugging tip: debug builds expose the WebView over adb. Run `adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof com.roundangle.ridecues)`, then `curl localhost:9222/json` shows the current page URL (or open chrome://inspect).
+  - Logs: the tablet's `log.tag` is W, so app diagnostics and page console output use `Log.w` under tags `RideCues` / `RideCuesSensor`.
+- Later: Spotify playing from the tablet's own speakers (user wants this after the base app works). Consider merging the page's live-data additions back into the ridecues repo; they do nothing in a normal browser.
+- Undo: `adb shell cmd package set-home-activity com.peloton.launcher/.LauncherActivity`, or `adb uninstall com.roundangle.ridecues`.
+
 ### Session 1: Mac Studio, USB (blocked)
 - platform-tools installed via `brew install --cask android-platform-tools` (adb 1.0.41 / 37.0.3).
 - The tablet never showed up on USB at all (not in `adb devices`, `system_profiler SPUSBHostDataType` or `ioreg`). It was connected through a chain of hubs. This was a cable/hub problem, and the USB route has been dropped.
