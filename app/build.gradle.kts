@@ -10,8 +10,8 @@ android {
         applicationId = "com.roundangle.ridecues"
         minSdk = 30      // the Peloton tablet runs Android 11 (API 30)
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 7
+        versionName = "0.4.1"
     }
 
     compileOptions {

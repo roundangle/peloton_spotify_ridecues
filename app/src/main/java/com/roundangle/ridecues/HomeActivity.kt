@@ -14,6 +14,7 @@ import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -71,8 +72,22 @@ class HomeActivity : Activity() {
             // Page console output goes to logcat (Warn level, since the tablet hides Info).
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                    Log.w(TAG, "page ${m.messageLevel()}: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                    // sourceId without its query string: after Spotify sign-in it carries the one-time auth code
+                    Log.w(TAG, "page ${m.messageLevel()}: ${m.message()} (${m.sourceId().substringBefore('?')}:${m.lineNumber()})")
                     return true
+                }
+
+                // Spotify's Web Playback SDK needs Widevine DRM ("protected media"). Grant only that, and only
+                // to our page and Spotify's player origin; deny everything else (camera, mic, ...).
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    val host = request.origin?.host
+                    val wanted = request.resources.toList()
+                    Log.w(TAG, "permission request from $host: $wanted")
+                    if (host in DRM_HOSTS && PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID in wanted) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID))
+                    } else {
+                        request.deny()
+                    }
                 }
             }
             webViewClient = object : WebViewClientCompat() {
@@ -187,6 +202,7 @@ class HomeActivity : Activity() {
         private const val TAG = "RideCues"
         private const val PUSH_MS = 200L
         const val HOST = "appassets.androidplatform.net"
+        private val DRM_HOSTS = setOf(HOST, "sdk.scdn.co")
         const val ORIGIN = "https://$HOST"
         val START_URL: String = Uri.parse("$ORIGIN/assets/web/index.html").toString()
         const val PELOTON_PACKAGE = "com.peloton.launcher"

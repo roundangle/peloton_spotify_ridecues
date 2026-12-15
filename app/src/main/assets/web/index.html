@@ -191,6 +191,11 @@ body.paused .tiles { opacity: .45; }
             <button class="btn" id="spDisconnect" type="button" hidden>Disconnect</button>
           </div>
           <p id="spNote" class="hint" role="status"></p>
+          <div id="tpBox" hidden>
+            <div class="k" style="margin:4px 0 8px">Tablet speakers</div>
+            <p class="hint" id="tpStatus" role="status"></p>
+            <div class="row" style="margin-top:8px"><button class="btn" id="tpHere" type="button">Play on this tablet</button></div>
+          </div>
           <p class="hint">Open this page from the same address every time. A different address needs its own redirect URI.</p>
         </div>
       </details>
@@ -231,6 +236,7 @@ body.paused .tiles { opacity: .45; }
         <span id="spMsg" role="status"></span>
       </div>
       <div class="spbtns">
+        <button class="btn" id="spHere" type="button" aria-label="Play on this tablet" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
         <button class="btn" id="spBack" type="button" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></button>
         <button class="btn" id="spPlay" type="button" aria-label="Play"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5.5" y="4.5" width="4.5" height="15" rx="1"/><rect x="14" y="4.5" width="4.5" height="15" rx="1"/></svg></button>
         <button class="btn" id="spFwd" type="button" aria-label="Forward 30 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
@@ -637,7 +643,8 @@ function fmt(sec) {
 
   /* Spotify (Authorization Code with PKCE, no client secret) */
   const DEFAULT_CID = '17e70fd2fd034419a1c87b3808899d88'; /* public identifier, not a secret; the field below can override it */
-  const SCOPES = 'user-read-playback-state user-modify-playback-state';
+  /* streaming, user-read-email and user-read-private are what the Web Playback SDK needs (tablet speakers) */
+  const SCOPES = 'user-read-playback-state user-modify-playback-state streaming user-read-email user-read-private';
   const redirectUri = location.origin + location.pathname;
   const SP = { cid: '', tok: null, state: null, fetchedAt: 0, lastDevice: null, lockUntil: 0, busy: Promise.resolve(), msgTimer: null };
 
@@ -651,11 +658,57 @@ function fmt(sec) {
   function randStr(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a); }
   function spNote(t) { $('spNote').textContent = t || ''; }
 
+  /* Tablet speakers. Inside the Ride Cues app only, Spotify's Web Playback SDK turns this page into a Spotify
+     Connect speaker called "Peloton Bike". "Play here" moves whatever is playing to it. Needs Premium, the
+     streaming scope (so tokens from before this feature need a reconnect) and Widevine DRM, which the app grants. */
+  const IN_APP = !!window.RideCuesNative;
+  const TP_NAME = 'Peloton Bike';
+  const TP = { player: null, id: null, status: '' };
+  function hasStreaming() { return !!(SP.tok && (' ' + (SP.tok.scope || '') + ' ').indexOf(' streaming ') !== -1); }
+  function tpStatus(t) {
+    TP.status = t;
+    $('tpStatus').textContent = t;
+    console.warn('tablet speaker: ' + t);
+    renderSpot();
+  }
+  function loadPlayer() {
+    if (!IN_APP || TP.player || !SP.tok) return;
+    if (!hasStreaming()) { tpStatus('Tap Reconnect above once to let Spotify play through the tablet speakers.'); return; }
+    window.onSpotifyWebPlaybackSDKReady = function () {
+      const p = new Spotify.Player({
+        name: TP_NAME, volume: 0.8,
+        getOAuthToken: function (cb) { token().then(function (t) { if (t) cb(t); }); }
+      });
+      p.addListener('ready', function (e) { TP.id = e.device_id; tpStatus('Ready. The tablet shows up as "' + TP_NAME + '" in Spotify Connect, or tap Play on this tablet.'); });
+      p.addListener('not_ready', function () { TP.id = null; tpStatus('Tablet speaker went offline. Trying again…'); });
+      p.addListener('initialization_error', function (e) { tpStatus('This tablet could not start the Spotify player: ' + e.message); });
+      p.addListener('authentication_error', function (e) { tpStatus('Spotify sign-in problem (' + e.message + '). Tap Reconnect.'); });
+      p.addListener('account_error', function (e) { tpStatus('Spotify refused: ' + e.message + ' Playing on this tablet needs Premium.'); });
+      p.addListener('playback_error', function (e) { tpStatus('Playback error: ' + e.message); });
+      p.addListener('player_state_changed', function () { if (st.active) setTimeout(poll, 300); });
+      TP.player = p;
+      p.connect();
+    };
+    const sdk = document.createElement('script');
+    sdk.src = 'https://sdk.scdn.co/spotify-player.js';
+    sdk.onerror = function () { tpStatus('Could not load the Spotify player. Check the internet connection.'); };
+    document.head.appendChild(sdk);
+    tpStatus('Starting the tablet speaker…');
+  }
+  function playHere() {
+    if (!TP.id) { spMsg(TP.status || 'The tablet speaker is not ready yet.'); spNote(TP.status); return; }
+    try { TP.player.activateElement(); } catch (e) {}
+    queue(function () { return api('PUT', '/me/player', null, { device_ids: [TP.id], play: true }); })
+      .then(function () { setTimeout(poll, 1000); });
+    spNote('Moving playback to this tablet…');
+  }
+
   function updateSpSetup() {
     const on = !!SP.tok;
     $('spStatus').textContent = on ? 'Connected' : 'Not connected';
     $('spConnect').textContent = on ? 'Reconnect' : 'Connect Spotify';
     $('spDisconnect').hidden = !on;
+    $('tpBox').hidden = !(on && IN_APP);
     if (on) $('spCard').open = false;
     renderSpot();
   }
@@ -679,7 +732,7 @@ function fmt(sec) {
       const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error_description || j.error || ('HTTP ' + r.status));
-      SP.tok = { access: j.access_token, refresh: j.refresh_token || (SP.tok && SP.tok.refresh), exp: Date.now() + j.expires_in * 1000 };
+      SP.tok = { access: j.access_token, refresh: j.refresh_token || (SP.tok && SP.tok.refresh), exp: Date.now() + j.expires_in * 1000, scope: j.scope || (SP.tok && SP.tok.scope) || '' };
       lsSet('ridecues-sp-tok', JSON.stringify(SP.tok));
       return true;
     } catch (e) {
@@ -712,11 +765,13 @@ function fmt(sec) {
     return SP.tok.access;
   }
 
-  async function api(method, path, query) {
+  async function api(method, path, query, body) {
     const t = await token();
     if (!t) throw { code: 'auth' };
     const url = 'https://api.spotify.com/v1' + path + (query ? '?' + new URLSearchParams(query).toString() : '');
-    const r = await fetch(url, { method: method, headers: { Authorization: 'Bearer ' + t } });
+    const headers = { Authorization: 'Bearer ' + t };
+    if (body) headers['Content-Type'] = 'application/json';
+    const r = await fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined });
     if (r.status === 204) return { status: 204, data: null };
     let j = null; try { j = await r.json(); } catch (e) {}
     if (r.status === 429) throw { code: 'rate' };
@@ -752,7 +807,8 @@ function fmt(sec) {
     if (!SP.tok) return;
     const s = SP.state;
     $('spTitle').textContent = s ? s.title : 'Nothing playing';
-    $('spSub').textContent = s ? (s.sub ? s.sub + '  ·  ' : '') + fmt(curProgress() / 1000) + ' / ' + fmt(s.dur / 1000) : 'Open Spotify and press play';
+    $('spSub').textContent = s ? (s.sub ? s.sub + '  ·  ' : '') + fmt(curProgress() / 1000) + ' / ' + fmt(s.dur / 1000) + (s.device ? '  ·  on ' + s.device : '') : 'Open Spotify and press play';
+    $('spHere').hidden = !TP.id || !!(s && s.device === TP_NAME && s.playing);
     const playing = !!(s && s.playing);
     $('spPlay').classList.toggle('playing', playing);
     $('spPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -769,7 +825,8 @@ function fmt(sec) {
       } else {
         SP.state = {
           playing: !!d.is_playing, progress: d.progress_ms || 0, dur: d.item.duration_ms || 0, title: d.item.name || '',
-          sub: d.item.show ? d.item.show.name : (d.item.artists || []).map(function (a) { return a.name; }).join(', ')
+          sub: d.item.show ? d.item.show.name : (d.item.artists || []).map(function (a) { return a.name; }).join(', '),
+          device: d.device ? d.device.name : ''
         };
         SP.fetchedAt = performance.now();
         if (d.device && d.device.id) SP.lastDevice = d.device.id;
@@ -808,11 +865,15 @@ function fmt(sec) {
   $('spCid').addEventListener('input', function (e) { lsSet('ridecues-sp-cid', e.target.value.trim()); });
   $('spConnect').addEventListener('click', connect);
   $('spDisconnect').addEventListener('click', function () {
-    SP.tok = null; SP.state = null; lsDel('ridecues-sp-tok'); spNote('Disconnected.'); updateSpSetup();
+    SP.tok = null; SP.state = null; lsDel('ridecues-sp-tok'); spNote('Disconnected.');
+    if (TP.player) { try { TP.player.disconnect(); } catch (e) {} } TP.player = null; TP.id = null;
+    updateSpSetup();
   });
   $('spBack').addEventListener('click', function () { seekBy(-15000); });
   $('spFwd').addEventListener('click', function () { seekBy(30000); });
   $('spPlay').addEventListener('click', togglePlay);
+  $('spHere').addEventListener('click', playHere);
+  $('tpHere').addEventListener('click', playHere);
   setInterval(function () { if (st.active && SP.tok) renderSpot(); }, 1000);
   setInterval(function () { if (st.active && SP.tok && !document.hidden) poll(); }, 5000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && st.active) poll(); });
@@ -820,7 +881,7 @@ function fmt(sec) {
   SP.cid = lsGet('ridecues-sp-cid') || DEFAULT_CID;
   $('spCid').value = SP.cid;
   try { SP.tok = JSON.parse(lsGet('ridecues-sp-tok') || 'null'); } catch (e) { SP.tok = null; }
-  handleRedirect().then(updateSpSetup);
+  handleRedirect().then(updateSpSetup).then(loadPlayer);
 
   /* Buttons back to the Peloton UI and Android settings, only inside the Ride Cues app.
      RideCuesNative is injected by the app for this page's own origin only. */
