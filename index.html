@@ -40,6 +40,9 @@ h1 { font: 700 44px/1 var(--display); letter-spacing: .01em; margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; cursor: pointer; min-height: 44px; }
 .chip[aria-pressed="true"] { border-color: var(--text); background: #1e2842; }
+.chip:disabled { opacity: .4; cursor: default; }
+.pick { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 16px; }
+@media (max-width: 480px) { .pick { grid-template-columns: 1fr; gap: 8px; } }
 textarea { width: 100%; min-height: 260px; resize: vertical; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 14px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
 .hint { margin: 0; color: var(--muted); font-size: 14px; }
 #err { margin: 0; color: #ffb3a7; font-size: 14px; white-space: pre-line; }
@@ -66,8 +69,8 @@ svg.profile { width: 100%; height: 90px; display: block; background: var(--panel
 .top .t b { font: 600 28px/1 var(--display); }
 .top .t.r { text-align: right; align-items: flex-end; }
 #segLabel { font: 700 34px/1.05 var(--display); text-align: center; text-wrap: balance; }
-.tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.tile { background: var(--panel); border: 3px solid var(--line); border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px; min-width: 0; transition: border-color .3s; }
+.tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 12px; } /* the row takes the height left over, never more */
+.tile { background: var(--panel); border: 3px solid var(--line); border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px; min-width: 0; overflow: hidden; transition: border-color .3s; }
 .tile.cad { --c: var(--cad); }
 .tile.res { --c: var(--res); }
 .tile .k { color: var(--c); }
@@ -79,6 +82,14 @@ svg.profile { width: 100%; height: 90px; display: block; background: var(--panel
 body.bike .tgt { display: block; }
 body.bike .tile .unit { display: none; } /* the tile header already says what it is; saves height for the target line */
 body.bike .val { font-size: clamp(64px, min(20vw, 22vh), 220px); } /* smaller numbers leave room for the target line and stats strip */
+/* Size the numbers to the tile's own height: everything else on the ride screen takes what it needs, and the
+   number gets what is left after the tile's header and unit/target line (about 56px), at line-height .9. */
+@supports (container-type: size) {
+  .tile { container-type: size; }
+  .val { font-size: max(32px, min(280px, 26vw, (100cqh - 56px) / .9)); }
+  .val.long { font-size: max(32px, min(170px, 15vw, (100cqh - 56px) / .9)); }
+  body.bike .val { font-size: max(32px, min(220px, 20vw, (100cqh - 56px) / .9)); }
+}
 .tile.ok { border-color: var(--c); }
 .tile.off .tgt { color: var(--text); }
 .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
@@ -127,6 +138,7 @@ body.paused .tiles { opacity: .45; }
 .spbtns { flex: 1 1 240px; display: flex; gap: 8px; }
 .spbtns .btn { flex: 1; min-height: 56px; padding: 0 8px; font: 700 24px/1 var(--display); letter-spacing: .03em; }
 .spbtns .btn svg { width: 32px; height: 32px; display: block; margin: 0 auto; }
+#spHere[aria-pressed="true"] { background: var(--cad); border-color: var(--cad); color: #08101c; } /* lit while Spotify plays on the tablet; tap to send it back */
 #spPlay .i-pause, #spPlay.playing .i-play { display: none; }
 #spPlay.playing .i-pause { display: block; }
 @media (max-height: 720px) { svg.profile { height: 56px; } }
@@ -155,9 +167,11 @@ body.paused .tiles { opacity: .45; }
         <p class="hint" id="bikeStatus" hidden></p>
       </div>
 
-      <div>
-        <div class="k" style="margin-bottom:8px">Start from</div>
-        <div class="chips" id="presets"></div>
+      <div class="pick">
+        <div class="k" id="profileK">Profile</div>
+        <div class="chips" id="presets" role="group" aria-labelledby="profileK"></div>
+        <div class="k" id="lengthK">Length</div>
+        <div class="chips" id="lengths" role="group" aria-labelledby="lengthK"></div>
       </div>
 
       <div>
@@ -309,22 +323,20 @@ function fmt(sec) {
 (function () {
   const $ = function (id) { return document.getElementById(id); };
 
-  /* Presets: one text file per workout in presets/, listed in presets/presets.json.
-     The chip name comes from the file's first "# Name" line, or the file name if there is none. */
+  /* Presets: one text file per workout in presets/, listed in presets/presets.json with the profile it belongs to.
+     Its length (rounded to the minute) comes from the script itself, so the Length chips always tell the truth. */
   let PRESETS = [];
-  function presetName(file, text) {
-    const m = /^\s*#\s*(.+)/.exec(text);
-    return m ? m[1].trim() : file.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
-  }
   async function loadPresets() {
     const list = await (await fetch('presets/presets.json', { cache: 'no-cache' })).json();
-    const loaded = await Promise.all(list.map(async function (file) {
+    const loaded = await Promise.all(list.map(async function (entry) {
       try {
-        const r = await fetch('presets/' + file, { cache: 'no-cache' });
+        const r = await fetch('presets/' + entry.file, { cache: 'no-cache' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        const text = await r.text();
-        return { name: presetName(file, text), text: text.trim() };
-      } catch (e) { console.warn('Preset ' + file + ' did not load:', e); return null; }
+        const text = (await r.text()).trim();
+        const total = parseScript(text).total;
+        if (!total) throw new Error('no segments');
+        return { profile: entry.profile, minutes: Math.round(total / 60), text: text };
+      } catch (e) { console.warn('Preset ' + entry.file + ' did not load:', e); return null; }
     }));
     return loaded.filter(Boolean);
   }
@@ -358,19 +370,43 @@ function fmt(sec) {
 
   /* Setup screen */
   const script = $('script');
-  function selectPreset(i) {
-    script.value = PRESETS[i].text;
-    document.querySelectorAll('.chip').forEach(function (b, j) { b.setAttribute('aria-pressed', String(i === j)); });
+  /* The chosen profile and length. Tapping either row loads that workout into the script box. Editing the
+     script un-highlights both rows (it no longer matches a preset) but keeps the choice for the next tap. */
+  const sel = { profile: null, minutes: null };
+  function uniq(a) { return a.filter(function (v, i) { return a.indexOf(v) === i; }); }
+  function findPreset(profile, minutes) {
+    return PRESETS.find(function (p) { return p.profile === profile && p.minutes === minutes; });
+  }
+  function markPresets(on) {
+    document.querySelectorAll('#presets .chip').forEach(function (b) { b.setAttribute('aria-pressed', String(on && b.dataset.v === sel.profile)); });
+    document.querySelectorAll('#lengths .chip').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(on && +b.dataset.v === sel.minutes));
+      b.disabled = !findPreset(sel.profile, +b.dataset.v);
+    });
+  }
+  /* Loads profile at this length, or at its nearest length if it doesn't come in this one. */
+  function selectPreset(profile, minutes) {
+    const mine = PRESETS.filter(function (p) { return p.profile === profile; });
+    if (!mine.length) return;
+    const p = mine.reduce(function (a, b) { return Math.abs(b.minutes - minutes) < Math.abs(a.minutes - minutes) ? b : a; });
+    sel.profile = p.profile; sel.minutes = p.minutes;
+    script.value = p.text;
+    markPresets(true);
     refresh();
   }
-  function renderPresets() {
-    $('presets').replaceChildren();
-    PRESETS.forEach(function (p, i) {
+  function chipRow(box, values, label, onPick) {
+    box.replaceChildren();
+    values.forEach(function (v) {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'chip'; b.textContent = p.name; b.setAttribute('aria-pressed', 'false');
-      b.addEventListener('click', function () { selectPreset(i); });
-      $('presets').appendChild(b);
+      b.type = 'button'; b.className = 'chip'; b.dataset.v = v; b.textContent = label(v); b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () { onPick(v); });
+      box.appendChild(b);
     });
+  }
+  function renderPresets() {
+    chipRow($('presets'), uniq(PRESETS.map(function (p) { return p.profile; })), String, function (v) { selectPreset(v, sel.minutes); });
+    chipRow($('lengths'), uniq(PRESETS.map(function (p) { return p.minutes; })).sort(function (a, b) { return a - b; }),
+      function (v) { return v + ' min'; }, function (v) { selectPreset(sel.profile, v); });
   }
 
   function refresh() {
@@ -387,7 +423,7 @@ function fmt(sec) {
     try { localStorage.setItem('ridecues-script', script.value); } catch (e) {}
   }
   script.addEventListener('input', function () {
-    document.querySelectorAll('.chip').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+    markPresets(false);
     refresh();
   });
 
@@ -647,7 +683,7 @@ function fmt(sec) {
   /* Extra scopes the Web Playback SDK needs for the tablet speakers; only requested inside the Ride Cues Android app */
   const PLAYER_SCOPES = 'streaming user-read-email user-read-private';
   const redirectUri = location.origin + location.pathname;
-  const SP = { cid: '', tok: null, state: null, fetchedAt: 0, lastDevice: null, lockUntil: 0, busy: Promise.resolve(), msgTimer: null };
+  const SP = { cid: '', tok: null, state: null, fetchedAt: 0, lastDevice: null, otherDevice: null, lockUntil: 0, busy: Promise.resolve(), msgTimer: null };
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -699,9 +735,34 @@ function fmt(sec) {
   function playHere() {
     if (!TP.id) { spMsg(TP.status || 'The tablet speaker is not ready yet.'); spNote(TP.status); return; }
     try { TP.player.activateElement(); } catch (e) {}
+    if (SP.state) { SP.state.device = TP_NAME; renderSpot(); }
     queue(function () { return api('PUT', '/me/player', null, { device_ids: [TP.id], play: true }); })
       .then(function () { setTimeout(poll, 1000); });
     spNote('Moving playback to this tablet…');
+  }
+  function onTablet() { return !!(TP.id && SP.state && SP.state.device === TP_NAME); }
+  /* The other half of the speaker toggle: move playback off the tablet, back to the device it came from.
+     If that one is offline, use a phone or computer that is online (never a smart speaker or TV nobody chose).
+     If there is none, just pause the tablet. */
+  function sendBack() {
+    const wasPlaying = !!(SP.state && SP.state.playing);
+    spMsg('Moving playback off the tablet…');
+    queue(async function () {
+      const r = await api('GET', '/me/player/devices');
+      const others = ((r.data && r.data.devices) || []).filter(function (d) { return d.id && d.id !== TP.id && d.name !== TP_NAME && !d.is_restricted; });
+      const prev = SP.otherDevice;
+      const pick = (prev && (others.find(function (d) { return d.id === prev.id; }) || others.find(function (d) { return d.name === prev.name; }))) ||
+        others.find(function (d) { return d.type === 'Smartphone'; }) || others.find(function (d) { return d.type === 'Computer'; });
+      if (!pick) {
+        if (TP.player) await TP.player.pause();
+        if (SP.state) { SP.state.playing = false; renderSpot(); }
+        spMsg('No other Spotify device is online, so the tablet is paused. Open Spotify on your phone to listen there.');
+        return;
+      }
+      await api('PUT', '/me/player', null, { device_ids: [pick.id], play: wasPlaying });
+      if (SP.state) { SP.state.device = pick.name; renderSpot(); }
+      spMsg('Moved to ' + pick.name + '.');
+    }).then(function () { setTimeout(poll, 1000); });
   }
 
   function updateSpSetup() {
@@ -809,7 +870,10 @@ function fmt(sec) {
     const s = SP.state;
     $('spTitle').textContent = s ? s.title : 'Nothing playing';
     $('spSub').textContent = s ? (s.sub ? s.sub + '  ·  ' : '') + fmt(curProgress() / 1000) + ' / ' + fmt(s.dur / 1000) + (s.device ? '  ·  on ' + s.device : '') : 'Open Spotify and press play';
-    $('spHere').hidden = !TP.id || !!(s && s.device === TP_NAME && s.playing);
+    const here = onTablet(), sp = $('spHere');
+    sp.hidden = !TP.id;
+    sp.setAttribute('aria-pressed', String(here));
+    sp.setAttribute('aria-label', here ? 'Playing on the tablet speakers. Tap to move it back' + (SP.otherDevice ? ' to ' + SP.otherDevice.name : '') : 'Play on this tablet');
     const playing = !!(s && s.playing);
     $('spPlay').classList.toggle('playing', playing);
     $('spPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -830,7 +894,10 @@ function fmt(sec) {
           device: d.device ? d.device.name : ''
         };
         SP.fetchedAt = performance.now();
-        if (d.device && d.device.id) SP.lastDevice = d.device.id;
+        if (d.device && d.device.id) {
+          SP.lastDevice = d.device.id;
+          if (d.device.id !== TP.id && d.device.name !== TP_NAME) SP.otherDevice = { id: d.device.id, name: d.device.name };
+        }
       }
       renderSpot();
     } catch (e) { spErr(e); }
@@ -873,7 +940,7 @@ function fmt(sec) {
   $('spBack').addEventListener('click', function () { seekBy(-15000); });
   $('spFwd').addEventListener('click', function () { seekBy(30000); });
   $('spPlay').addEventListener('click', togglePlay);
-  $('spHere').addEventListener('click', playHere);
+  $('spHere').addEventListener('click', function () { if (onTablet()) sendBack(); else playHere(); });
   $('tpHere').addEventListener('click', playHere);
   setInterval(function () { if (st.active && SP.tok) renderSpot(); }, 1000);
   setInterval(function () { if (st.active && SP.tok && !document.hidden) poll(); }, 5000);
@@ -899,17 +966,24 @@ function fmt(sec) {
   if (saved && saved.trim()) { script.value = saved; refresh(); } else { refresh(); }
   loadPresets().then(function (list) {
     PRESETS = list;
-    renderPresets();
     if (!PRESETS.length) throw new Error('presets/presets.json lists no presets that loaded');
-    if (!(saved && saved.trim()) && !script.value.trim()) selectPreset(0);
+    renderPresets();
+    /* Highlight the preset the saved script came from; with no saved script, load the first one. */
+    const cur = script.value.trim();
+    const match = PRESETS.find(function (p) { return p.text === cur; });
+    const first = PRESETS[0];
+    if (!cur) { selectPreset(first.profile, first.minutes); return; }
+    sel.profile = (match || first).profile; sel.minutes = (match || first).minutes;
+    markPresets(!!match);
   }).catch(function (e) {
     console.warn('Presets did not load:', e);
     const p = document.createElement('p');
     p.className = 'hint';
+    p.style.gridColumn = '1 / -1';
     p.textContent = location.protocol === 'file:'
       ? 'Presets load from the presets folder, which needs this page on a web address. You can still type or paste a script below.'
       : 'Presets could not be loaded. You can still type or paste a script below.';
-    $('presets').replaceChildren(p);
+    document.querySelector('.pick').replaceChildren(p);
   });
 })();
 </script>

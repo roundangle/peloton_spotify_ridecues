@@ -1,6 +1,10 @@
 [
-  "intervals-30.txt",
-  "rolling-hills-30.txt",
-  "steady-20.txt",
-  "pyramid-45.txt"
+  { "profile": "Intervals", "file": "intervals-20.txt" },
+  { "profile": "Intervals", "file": "intervals-30.txt" },
+  { "profile": "Rolling Hills", "file": "rolling-hills-20.txt" },
+  { "profile": "Rolling Hills", "file": "rolling-hills-30.txt" },
+  { "profile": "Steady", "file": "steady-20.txt" },
+  { "profile": "Steady", "file": "steady-30.txt" },
+  { "profile": "Pyramid", "file": "pyramid-20.txt" },
+  { "profile": "Pyramid", "file": "pyramid-30.txt" }
 ]

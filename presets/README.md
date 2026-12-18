@@ -1,24 +1,29 @@
 # Presets
 
-Each `.txt` file here is one workout. It shows up as a button under "Start from" on the setup screen, both in the web app and in the Peloton tablet app (which bundles this folder when it's built, so rebuild and reinstall the tablet app to pick up new presets).
+Each `.txt` file here is one workout. On the setup screen, both in the web app and in the Peloton tablet app, you pick a **Profile** (Intervals, Rolling Hills, …) and a **Length** (20 min, 30 min), and that workout loads into the script box. The tablet app bundles this folder when it's built, so rebuild and reinstall it to pick up preset changes.
 
 ## Adding a preset
 
-1. Create a new `.txt` file in this folder, for example `tempo-25.txt`.
-2. Add its file name to `presets.json`. Buttons appear in the order the files are listed.
+1. Create a new `.txt` file in this folder, for example `tempo-20.txt`.
+2. Add it to `presets.json` with the profile it belongs to:
+
+   ```json
+   { "profile": "Tempo", "file": "tempo-20.txt" }
+   ```
+
+Profiles appear in the order they first show up in `presets.json`. The length comes from the script itself (its total time, rounded to the minute), so a 25-minute file adds a "25 min" option. A length a profile doesn't come in is greyed out while that profile is selected.
 
 ## File format
 
 The format is the same as the "Workout script" box on the setup screen:
 
 ```
-# Tempo 25
-5:00, 80, 30, Warm-up
-15:00, 90-95, 42, Tempo
-5:00, 75, 25, Cool-down
+# Tempo 20
+4:00, 80, 30, Warm-up
+12:00, 90-95, 42, Tempo
+4:00, 75, 25, Cool-down
 ```
 
-- The first line, `# Name`, is the button label. Without it, the file name is used instead.
-- Each line after that is one segment: time, cadence (rpm), resistance (0 to 100), label.
+- Each line is one segment: time, cadence (rpm), resistance (0 to 100), label.
 - Cadence and resistance can be ranges, such as `85-95`.
-- Any other line starting with `#` is ignored, so you can use them for notes.
+- Lines starting with `#` are ignored, so you can use them for a title or notes.

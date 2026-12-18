@@ -1,0 +1,13 @@
+# Pyramid 20
+3:00, 80-85, 30, Warm-up
+1:00, 85-90, 35, Build
+1:00, 90-95, 45, Push 1 min
+1:00, 80, 30, Recover
+2:00, 90-95, 45, Push 2 min
+1:00, 80, 30, Recover
+3:00, 85-90, 50, Peak 3 min
+1:30, 80, 30, Recover
+2:00, 90-95, 45, Push 2 min
+1:00, 80, 30, Recover
+1:00, 95-100, 50, Push 1 min
+2:30, 75, 25, Cool-down
